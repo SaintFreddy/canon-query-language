@@ -1,0 +1,501 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://canon.dev/schema/cql-ast-1.1.json",
+  "title": "CQL/1.1 statement AST",
+  "description": "JSON Schema (draft 2020-12) for the CQL/1.1 lossless query AST of spec §16.1. A module root is { cql_version, evaluation_instant?, statements:[...] }; each statement is one of read/assert/supersede/transition/reject/retract/derive/validate. Encodes the condition/comparison/group/path/operand/function-call nodes and the table/canon return shapes (§16.1). Literals are stored CLC-projected (int:/dec:/sym: tagged strings, temporal strings, references; §3.0, CNL §13.4 rule 4–8); now/today are symbolic { instant }. This schema models the AST node SHAPE (member presence and value form), not the canonical BYTE ordering / array-ordering regimes of §16.2 (those are serializer properties a value-tree schema cannot express). The root accepts either a full module or a single bare statement (the §9.6/§10.7/§11.4/§12.4/§13.8/§14.4 worked statement ASTs are shown bare).",
+
+  "anyOf": [
+    { "$ref": "#/$defs/module" },
+    { "$ref": "#/$defs/statement" }
+  ],
+
+  "$defs": {
+
+    "module": {
+      "type": "object",
+      "description": "The module root (§16.1). evaluation_instant present iff the module is time-bearing (§4.6); carried only at the root.",
+      "properties": {
+        "cql_version": { "const": "1.1" },
+        "evaluation_instant": { "$ref": "#/$defs/ts_string" },
+        "statements": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/statement" }
+        }
+      },
+      "required": ["cql_version", "statements"],
+      "additionalProperties": false
+    },
+
+    "statement": {
+      "oneOf": [
+        { "$ref": "#/$defs/read_stmt" },
+        { "$ref": "#/$defs/assert_stmt" },
+        { "$ref": "#/$defs/supersede_stmt" },
+        { "$ref": "#/$defs/transition_stmt" },
+        { "$ref": "#/$defs/reject_stmt" },
+        { "$ref": "#/$defs/retract_stmt" },
+        { "$ref": "#/$defs/derive_stmt" },
+        { "$ref": "#/$defs/validate_stmt" }
+      ]
+    },
+
+    "ts_string": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+      "description": "A canonical UTC RFC-3339 timestamp string (CLC projection of ts(t))."
+    },
+    "date_string": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "reference": {
+      "type": "string",
+      "pattern": "^@([a-z][a-z0-9_]*::)?[a-z][a-z0-9_]*:[A-Za-z0-9][A-Za-z0-9._\\-/]*$",
+      "description": "A reference @ns:id / @base::ns:id, canonical projection (§16.1)."
+    },
+    "base_ref": {
+      "type": "string",
+      "pattern": "^@base:[A-Za-z0-9][A-Za-z0-9._\\-]*$",
+      "description": "A @base:id reference (the from/into operand)."
+    },
+
+    "lifecycle_state": {
+      "type": "string",
+      "enum": ["submitted", "waiting_room", "proposed", "canonical", "rejected", "retracted", "superseded"],
+      "description": "A bare lifecycle-state token (NOT sym:-tagged in the CQL AST — §16.1 stores status_state / to as the bare state word)."
+    },
+
+    "instant_ast": {
+      "$comment": "An instant AST (§16.1): a date/ts JSON string, a symbolic { instant: now|today } node, or a { param } node.",
+      "anyOf": [
+        { "$ref": "#/$defs/ts_string" },
+        { "$ref": "#/$defs/date_string" },
+        { "$ref": "#/$defs/instant_word" },
+        { "$ref": "#/$defs/param" }
+      ]
+    },
+    "instant_word": {
+      "type": "object",
+      "properties": { "instant": { "enum": ["now", "today"] } },
+      "required": ["instant"],
+      "additionalProperties": false
+    },
+
+    "path": {
+      "type": "object",
+      "description": "A fully-qualified path (§6.2): { path: [segments...] }.",
+      "properties": {
+        "path": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "param": {
+      "type": "object",
+      "properties": { "param": { "type": "string" } },
+      "required": ["param"],
+      "additionalProperties": false
+    },
+    "var": {
+      "type": "object",
+      "description": "A bare binding variable as a whole-record operand (§7.4/§8.5).",
+      "properties": { "var": { "type": "string" } },
+      "required": ["var"],
+      "additionalProperties": false
+    },
+    "function_call": {
+      "type": "object",
+      "properties": {
+        "fn": { "type": "string" },
+        "args": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/operand" }
+        }
+      },
+      "required": ["fn", "args"],
+      "additionalProperties": false
+    },
+
+    "literal": {
+      "$comment": "A CLC-projected literal (§16.1): tagged int/dec strings, bool, date/ts strings, a sym string, a plain string, null (none), a reference string, a list, or an inline map.",
+      "anyOf": [
+        { "type": "string" },
+        { "type": "boolean" },
+        { "type": "null" },
+        { "type": "array" },
+        { "type": "object", "$comment": "an inline map (CNL §13.4 rule 9); narrowed away from the structured node objects by oneOf at use sites where needed" }
+      ]
+    },
+
+    "operand": {
+      "$comment": "An operand AST (§16.1): a literal (incl. reference string), a path, a param, a var, a function-call, or a symbolic instant.",
+      "anyOf": [
+        { "$ref": "#/$defs/path" },
+        { "$ref": "#/$defs/param" },
+        { "$ref": "#/$defs/var" },
+        { "$ref": "#/$defs/function_call" },
+        { "$ref": "#/$defs/instant_word" },
+        { "$ref": "#/$defs/literal" }
+      ]
+    },
+    "left_operand": {
+      "$comment": "A comparison left operand is restricted to path / fn / param (the §7.1 keystone).",
+      "anyOf": [
+        { "$ref": "#/$defs/path" },
+        { "$ref": "#/$defs/function_call" },
+        { "$ref": "#/$defs/param" }
+      ]
+    },
+
+    "condition": {
+      "anyOf": [
+        { "$ref": "#/$defs/comparison" },
+        { "$ref": "#/$defs/group" },
+        { "$ref": "#/$defs/not_group" }
+      ]
+    },
+    "comparison": {
+      "type": "object",
+      "description": "A comparison node (§16.1). cmp + left; right for binary/list comparators, omitted for unary.",
+      "properties": {
+        "cmp": {
+          "type": "string",
+          "enum": [
+            "equals", "not_equals", "greater_than", "at_least", "less_than", "at_most",
+            "contains", "not_contains", "starts_with", "ends_with", "matches", "references",
+            "exists", "is_none", "is_not_none",
+            "in", "not_in"
+          ]
+        },
+        "left": { "$ref": "#/$defs/left_operand" },
+        "right": { "$ref": "#/$defs/operand" }
+      },
+      "required": ["cmp", "left"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "$comment": "unary comparators omit right; binary/list comparators carry right (§16.1).",
+          "if": { "properties": { "cmp": { "enum": ["exists", "is_none", "is_not_none"] } } },
+          "then": { "not": { "required": ["right"] } },
+          "else": { "required": ["right"] }
+        }
+      ]
+    },
+    "group": {
+      "type": "object",
+      "description": "An all/any boolean group (§16.1). Children in §16.2 sorted order (a serializer property).",
+      "properties": {
+        "bool": { "enum": ["all", "any"] },
+        "of": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/condition" }
+        }
+      },
+      "required": ["bool", "of"],
+      "additionalProperties": false
+    },
+    "not_group": {
+      "type": "object",
+      "description": "A not group (§16.1): exactly one child.",
+      "properties": {
+        "bool": { "const": "not" },
+        "of": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": { "$ref": "#/$defs/condition" }
+        }
+      },
+      "required": ["bool", "of"],
+      "additionalProperties": false
+    },
+
+    "bind_match": {
+      "type": "object",
+      "properties": {
+        "bind": { "const": "match" },
+        "kinds": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "var": { "type": "string" }
+      },
+      "required": ["bind", "kinds", "var"],
+      "additionalProperties": false
+    },
+    "bind_start": {
+      "type": "object",
+      "properties": {
+        "bind": { "const": "start" },
+        "seeds": { "type": "array", "items": { "$ref": "#/$defs/reference" }, "minItems": 1 },
+        "var": { "type": "string" }
+      },
+      "required": ["bind", "seeds", "var"],
+      "additionalProperties": false
+    },
+    "traverse_step": {
+      "type": "object",
+      "properties": {
+        "type": { "type": "string" },
+        "direction": { "enum": ["outgoing", "incoming", "either"] },
+        "edge": { "type": "string" },
+        "to": { "type": "string" }
+      },
+      "required": ["type", "direction", "to"],
+      "additionalProperties": false
+    },
+    "order_key": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "anyOf": [ { "$ref": "#/$defs/path" }, { "$ref": "#/$defs/function_call" } ]
+        },
+        "dir": { "enum": ["ascending", "descending"] }
+      },
+      "required": ["key", "dir"],
+      "additionalProperties": false
+    },
+    "int_or_param": {
+      "anyOf": [
+        { "type": "string", "pattern": "^int:-?(0|[1-9][0-9]*)$" },
+        { "$ref": "#/$defs/param" }
+      ]
+    },
+
+    "return_table": {
+      "type": "object",
+      "properties": {
+        "shape": { "const": "table" },
+        "distinct": { "type": "boolean" },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "expr": { "$ref": "#/$defs/operand" },
+              "as": { "type": "string" }
+            },
+            "required": ["expr", "as"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["shape", "items"],
+      "additionalProperties": false
+    },
+    "return_canon": {
+      "type": "object",
+      "properties": {
+        "shape": { "enum": ["canon", "json", "yaml"] }
+      },
+      "required": ["shape"],
+      "additionalProperties": false
+    },
+    "return_ast": {
+      "oneOf": [
+        { "$ref": "#/$defs/return_table" },
+        { "$ref": "#/$defs/return_canon" }
+      ]
+    },
+
+    "read_stmt": {
+      "type": "object",
+      "description": "The read statement AST (§16.1). view/valid_at/recorded_at/return are always present (normalized).",
+      "properties": {
+        "statement": { "const": "read" },
+        "from": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/base_ref" } },
+        "bind": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "anyOf": [ { "$ref": "#/$defs/bind_match" }, { "$ref": "#/$defs/bind_start" } ] }
+        },
+        "start": { "$ref": "#/$defs/bind_start" },
+        "traverse": { "type": "array", "items": { "$ref": "#/$defs/traverse_step" } },
+        "filter": { "$ref": "#/$defs/condition" },
+        "view": { "enum": ["effective", "all_versions"] },
+        "valid_at": { "$ref": "#/$defs/instant_ast" },
+        "recorded_at": { "$ref": "#/$defs/instant_ast" },
+        "group_by": { "type": "array", "items": { "$ref": "#/$defs/path" } },
+        "having": { "$ref": "#/$defs/condition" },
+        "order_by": { "type": "array", "items": { "$ref": "#/$defs/order_key" } },
+        "limit": { "$ref": "#/$defs/int_or_param" },
+        "offset": { "$ref": "#/$defs/int_or_param" },
+        "return": { "$ref": "#/$defs/return_ast" }
+      },
+      "required": ["statement", "from", "bind", "view", "valid_at", "recorded_at", "return"],
+      "additionalProperties": false
+    },
+
+    "assert_stmt": {
+      "type": "object",
+      "description": "The assert statement AST (§9.6, §16.1).",
+      "properties": {
+        "statement": { "const": "assert" },
+        "id": { "$ref": "#/$defs/reference" },
+        "status_state": { "$ref": "#/$defs/lifecycle_state" },
+        "core": { "type": "object" },
+        "into": { "$ref": "#/$defs/base_ref" }
+      },
+      "required": ["statement", "id", "status_state", "core", "into"],
+      "additionalProperties": false
+    },
+
+    "supersede_stmt": {
+      "type": "object",
+      "description": "The supersede statement AST (§10.7, §16.1). successor is an existing ref OR an inline { id, status_state?, core } object.",
+      "properties": {
+        "statement": { "const": "supersede" },
+        "supersedes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/reference" } },
+        "successor": {
+          "anyOf": [
+            { "$ref": "#/$defs/reference" },
+            {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/$defs/reference" },
+                "status_state": { "$ref": "#/$defs/lifecycle_state" },
+                "core": { "type": "object" }
+              },
+              "required": ["id", "core"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "by": { "$ref": "#/$defs/reference" },
+        "at": { "$ref": "#/$defs/instant_ast" },
+        "reason": { "type": "string" },
+        "into": { "$ref": "#/$defs/base_ref" }
+      },
+      "required": ["statement", "supersedes", "successor", "by", "at", "into"],
+      "additionalProperties": false
+    },
+
+    "transition_stmt": {
+      "type": "object",
+      "description": "The transition statement AST (§11.4, §16.1).",
+      "properties": {
+        "statement": { "const": "transition" },
+        "target": { "$ref": "#/$defs/reference" },
+        "to": { "$ref": "#/$defs/lifecycle_state" },
+        "by": { "$ref": "#/$defs/reference" },
+        "at": { "$ref": "#/$defs/instant_ast" },
+        "reason": { "type": "string" },
+        "into": { "$ref": "#/$defs/base_ref" }
+      },
+      "required": ["statement", "target", "to", "by", "at", "into"],
+      "additionalProperties": false
+    },
+
+    "reject_stmt": {
+      "type": "object",
+      "description": "The reject statement AST (§11.4, §16.1). to/cause are keyword-fixed constants.",
+      "properties": {
+        "statement": { "const": "reject" },
+        "target": { "$ref": "#/$defs/reference" },
+        "to": { "const": "rejected" },
+        "cause": { "const": "not_accepted" },
+        "by": { "$ref": "#/$defs/reference" },
+        "at": { "$ref": "#/$defs/instant_ast" },
+        "reason": { "type": "string" },
+        "into": { "$ref": "#/$defs/base_ref" }
+      },
+      "required": ["statement", "target", "to", "cause", "by", "at", "into"],
+      "additionalProperties": false
+    },
+
+    "retract_stmt": {
+      "type": "object",
+      "description": "The retract statement AST (§12.4, §16.1). to/cause are keyword-fixed constants.",
+      "properties": {
+        "statement": { "const": "retract" },
+        "target": { "$ref": "#/$defs/reference" },
+        "to": { "const": "retracted" },
+        "cause": { "const": "erroneous" },
+        "by": { "$ref": "#/$defs/reference" },
+        "at": { "$ref": "#/$defs/instant_ast" },
+        "reason": { "type": "string" },
+        "into": { "$ref": "#/$defs/base_ref" }
+      },
+      "required": ["statement", "target", "to", "cause", "by", "at", "into"],
+      "additionalProperties": false
+    },
+
+    "derive_stmt": {
+      "type": "object",
+      "description": "The derive statement AST (§13.8, §16.1).",
+      "properties": {
+        "statement": { "const": "derive" },
+        "source": {
+          "type": "object",
+          "properties": {
+            "bind": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "anyOf": [ { "$ref": "#/$defs/bind_match" }, { "$ref": "#/$defs/bind_start" } ] }
+            },
+            "traverse": { "type": "array", "items": { "$ref": "#/$defs/traverse_step" } },
+            "filter": { "$ref": "#/$defs/condition" }
+          },
+          "required": ["bind"],
+          "additionalProperties": false
+        },
+        "produce": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "status_state": { "$ref": "#/$defs/lifecycle_state" },
+              "core": { "type": "object" }
+            },
+            "required": ["id", "core"],
+            "additionalProperties": false
+          }
+        },
+        "rule": { "type": "string" },
+        "into": { "$ref": "#/$defs/base_ref" }
+      },
+      "required": ["statement", "source", "produce", "into"],
+      "additionalProperties": false
+    },
+
+    "validate_stmt": {
+      "type": "object",
+      "description": "The validate statement AST (§14.4, §16.1). Read-only: no into clause. checks is a mixed array of built-in name strings and custom check-rule objects.",
+      "properties": {
+        "statement": { "const": "validate" },
+        "target": { "$ref": "#/$defs/base_ref" },
+        "conformance": { "enum": ["core", "governed", "strict"] },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "properties": {
+                  "rule": { "type": "string" },
+                  "kind": { "type": "string" },
+                  "where": { "$ref": "#/$defs/condition" },
+                  "assert_that": { "$ref": "#/$defs/condition" },
+                  "message": { "type": "string" },
+                  "severity": { "enum": ["error", "warning"] }
+                },
+                "required": ["rule", "assert_that", "message", "severity"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": ["statement", "target", "conformance", "checks"],
+      "additionalProperties": false
+    }
+  }
+}

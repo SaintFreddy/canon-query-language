@@ -1,0 +1,252 @@
+[
+  {
+    "file": "ex001_L0181_module.cql",
+    "spec_line": 181,
+    "kind": "module"
+  },
+  {
+    "file": "ex002_L0553_clause.cql",
+    "spec_line": 553,
+    "kind": "clause"
+  },
+  {
+    "file": "ex003_L0561_clause.cql",
+    "spec_line": 561,
+    "kind": "clause"
+  },
+  {
+    "file": "ex004_L0574_clause.cql",
+    "spec_line": 574,
+    "kind": "clause"
+  },
+  {
+    "file": "ex005_L0587_check.cql",
+    "spec_line": 587,
+    "kind": "check"
+  },
+  {
+    "file": "ex006_L0745_fragment.cql",
+    "spec_line": 745,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex007_L0754_fragment.cql",
+    "spec_line": 754,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex008_L0773_fragment.cql",
+    "spec_line": 773,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex009_L0801_fragment.cql",
+    "spec_line": 801,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex010_L0828_fragment.cql",
+    "spec_line": 828,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex011_L0870_fragment.cql",
+    "spec_line": 870,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex012_L0906_fragment.cql",
+    "spec_line": 906,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex013_L0964_fragment.cql",
+    "spec_line": 964,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex014_L1089_fragment.cql",
+    "spec_line": 1089,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex015_L1104_fragment.cql",
+    "spec_line": 1104,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex016_L1144_fragment.cql",
+    "spec_line": 1144,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex017_L1274_fragment.cql",
+    "spec_line": 1274,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex018_L1308_fragment.cql",
+    "spec_line": 1308,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex019_L1406_fragment.cql",
+    "spec_line": 1406,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex020_L1531_fragment.cql",
+    "spec_line": 1531,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex021_L1753_fragment.cql",
+    "spec_line": 1753,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex022_L1811_fragment.cql",
+    "spec_line": 1811,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex023_L1899_fragment.cql",
+    "spec_line": 1899,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex024_L2330_module.cql",
+    "spec_line": 2330,
+    "kind": "module"
+  },
+  {
+    "file": "ex025_L2349_fragment.cql",
+    "spec_line": 2349,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex026_L2362_fragment.cql",
+    "spec_line": 2362,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex027_L2382_fragment.cql",
+    "spec_line": 2382,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex028_L2401_fragment.cql",
+    "spec_line": 2401,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex029_L2417_fragment.cql",
+    "spec_line": 2417,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex030_L2433_fragment.cql",
+    "spec_line": 2433,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex031_L2450_fragment.cql",
+    "spec_line": 2450,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex032_L2473_fragment.cql",
+    "spec_line": 2473,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex033_L2494_fragment.cql",
+    "spec_line": 2494,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex034_L2514_fragment.cql",
+    "spec_line": 2514,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex035_L2533_fragment.cql",
+    "spec_line": 2533,
+    "kind": "fragment"
+  },
+  {
+    "file": "ex036_L2554_module.cql",
+    "spec_line": 2554,
+    "kind": "module"
+  },
+  {
+    "file": "ex037_L2580_module.cql",
+    "spec_line": 2580,
+    "kind": "module"
+  },
+  {
+    "file": "ex038_L2609_module.cql",
+    "spec_line": 2609,
+    "kind": "module"
+  },
+  {
+    "file": "ex039_L2630_module.cql",
+    "spec_line": 2630,
+    "kind": "module"
+  },
+  {
+    "file": "ex040_L2645_module.cql",
+    "spec_line": 2645,
+    "kind": "module"
+  },
+  {
+    "file": "ex041_L2660_module.cql",
+    "spec_line": 2660,
+    "kind": "module"
+  },
+  {
+    "file": "ex042_L2691_module.cql",
+    "spec_line": 2691,
+    "kind": "module"
+  },
+  {
+    "file": "ex043_L2704_module.cql",
+    "spec_line": 2704,
+    "kind": "module"
+  },
+  {
+    "file": "ex044_L2722_module.cql",
+    "spec_line": 2722,
+    "kind": "module"
+  },
+  {
+    "file": "ex045_L2742_module.cql",
+    "spec_line": 2742,
+    "kind": "module"
+  },
+  {
+    "file": "ex046_L2757_check.cql",
+    "spec_line": 2757,
+    "kind": "check"
+  },
+  {
+    "file": "ex047_L2765_module.cql",
+    "spec_line": 2765,
+    "kind": "module"
+  },
+  {
+    "file": "ex048_L3241_module.cql",
+    "spec_line": 3241,
+    "kind": "module"
+  },
+  {
+    "file": "ex049_L3265_module.cql",
+    "spec_line": 3265,
+    "kind": "module"
+  },
+  {
+    "file": "ex050_L3542_module.cql",
+    "spec_line": 3542,
+    "kind": "module"
+  }
+]

@@ -1,0 +1,317 @@
+// ============================================================================
+// cql.lark — a faithful Lark transcription of CQL/1.1 grammar §20 (EBNF),
+// plus the §5–§7 lexical / expression rules.
+//
+// Primary source: canon-query-language-spec-v1.1.md §20 (the authoritative
+// production set), with §5 (lexical: closed keyword set; $params; bare-name
+// variables; barewords now/today/none), §6 (fully-qualified paths f.core.* /
+// f.status.* / f.id / f.kind), §7 (operands, the closed NAMED comparator
+// catalog, the all/any/not labeled-end boolean groups, the left-operand
+// restriction, the closed function catalog).  CLC lexical primitives
+// (constructors, strings, references, none, lists, maps) are consumed from
+// CNL/1.1 §4 — the terminals below are transcribed from the working CNL Lark
+// grammar (spec-hardening/build/cnl/verify/grammar/cnl.lark).
+//
+// PARSER: LALR(1) (parser='lalr') so Lark REPORTS any shift/reduce or
+// reduce/reduce conflict.  The §20.11 zero-conflict claim is exactly what this
+// grammar objectively tests.
+//
+// WHITESPACE MODEL (§20.0, §5, §20.11).  Whitespace and `#`-comments are
+// parser-inert separators.  The spec keeps `nl` "significant" only as the
+// terminator of an `end-stmt`/clause line — but §20.11 proves the structure is
+// decidable WITHOUT a structural newline token: every block closes with a
+// LABELED `end <kw>` whose label echoes the opener, and the FIRST sets of the
+// alternatives are pairwise disjoint.  We therefore IGNORE all whitespace and
+// comments (no `nl` terminal) and rely solely on the labeled closers + the
+// keyword vocabulary — the faithful realization of §20.11.  If this loses the
+// LALR(1) property, Lark reports it (that would be the headline defect).
+//
+// NOTE (Lark surface syntax): each rule body is written on ONE logical line
+// (this Lark version ends a rule at a newline that is not a continuation), so
+// the §20 multi-line productions are transcribed single-line; this is a Lark
+// authoring constraint, not a grammar-shape change.
+//
+// Several §20 productions are NOTATIONAL macros / static checks a CFG cannot
+// express; they are transcribed as the CFG SHAPE and annotated, and are NOT
+// errors here:
+//   * end-stmt(X) (§20.3): each labeled `end` carries its opener keyword; we
+//     encode each closer concretely (`end read`, `end filter`, …).  The
+//     label/id echo match is the static R7 check, layered on top.
+//   * Required-xor-forbidden optionals (%at pragma, the ≥1 read binding, the
+//     `having` requires-`group by`) are §17 static rules, not CFG shape — the
+//     grammar admits the bracketed-optional surface (§20.11, L8).
+//   * Closed-vocabulary membership beyond the enumerated alternations,
+//     produced-id re-validation, interpolation typing, and the left-operand /
+//     arity static errors are §16/§17 checks, not CFG shape.
+// ============================================================================
+
+// §20.10 start symbols.  Lark allows multiple %start; validate.py picks per
+// file (a %cql module, a pragma-less statement fragment, a lone filter clause,
+// or an embedded `check:` condition value, §19.23).
+%declare _IGNORE_UNUSED
+start: module
+
+// §20.1  module = version-pragma , [ eval-pragma ] , statement , { statement }
+module: VERSION_PRAGMA eval_pragma? statement+
+eval_pragma: AT_PRAGMA
+
+// A pragma-less statement sequence (the §8–§14 worked snippets and the
+// pragma-elided §19.2+ examples).
+fragment: statement+
+
+// A lone clause body (the §7.3 worked `filter … end filter` snippets).
+clause: filter_clause
+
+// §19.23 embedded CNL Composition `check:` value — single-line condition-seq.
+check_value: "check" ":" condition_seq
+
+// §20.1 statement
+statement: read | assert | supersede | transition | reject | retract | derive | validate
+
+// ============================================================================
+// §20.2 The path and expression language
+// ============================================================================
+
+// path = root , "." , segment , { "." , segment }   (≥1 dotted segment, R16)
+path: root ("." NAME)+
+root: NAME -> root_var | PARAMETER -> root_param | REF -> root_ref
+
+// operand = literal | path | parameter | reference | function-call
+//         | instant-word | bound-var
+// `path` and `bound-var` share the NAME prefix and diverge at `.` (§20.11):
+// `path` requires ≥1 segment, `bound_var` is the bare variable.  `function_call`
+// is listed before `path`/`bound_var` so the "(" lookahead routes a closed
+// fn-name to a call (§5.4 single-token-of-"(" rule).
+operand: literal | function_call | path | PARAMETER -> op_param | REF -> op_ref | instant_word | NAME -> bound_var
+
+// left-operand = path | function-call | parameter   (the keystone, §7.1/P-CQL-1)
+// A literal, a reference, an instant-word, and a bare bound-var are EXCLUDED —
+// this is what makes FIRST(comparison) disjoint from all/any/not (§20.11).
+left_operand: function_call | path | PARAMETER -> left_param
+
+// list-operand = list | parameter   (§7.2)
+list_operand: list | PARAMETER -> list_param
+
+instant_word: NOW | TODAY
+
+// literal = int|dec|bool|date|ts|dur|sym | string | none | list | map (§20.0).
+// A reference and the instant-words are NOT literals (kept disjoint, §20.11).
+literal: scalar_ctor | string | none | list | map
+
+scalar_ctor: INT_CTOR -> int_ctor | DEC_CTOR -> dec_ctor | BOOL_CTOR -> bool_ctor | DATE_CTOR -> date_ctor | TS_CTOR -> ts_ctor | DUR_CTOR -> dur_ctor | SYM_CTOR -> sym_ctor
+
+// §20.2 collections (CLC, value-only, no trailing comma).
+list: "[" (operand ("," operand)*)? "]"
+map: "{" (pair ("," pair)*)? "}"
+pair: NAME ":" operand
+none: NONE
+string: STRING
+
+// function-call = fn-name , "(" , [ operand , { "," , operand } ] , ")"  (§20.2)
+// One generic production for every fn-name incl. resolve/exists_path/degree
+// (§7.6, G:CQL-G5); arity is a §17 static rule, not grammar shape.
+function_call: FN_NAME "(" (operand ("," operand)*)? ")"
+
+// §20.2 boolean sublanguage.
+// condition = comparison | group | not-group ;  condition-seq = condition+ .
+condition_seq: condition+
+condition: comparison | group | not_group
+group: GROUP_HEAD condition_seq "end" GROUP_HEAD
+not_group: "not" condition "end" "not"
+
+// comparison: three arity-specific alternatives, sharing the left prefix and
+// diverging at the comparator token (§7.2, R14); each begins with left_operand
+// → FIRST-disjoint from group ("all"/"any") and not-group ("not").
+comparison: left_operand BIN_CMP operand -> cmp_binary | left_operand UNARY_CMP -> cmp_unary | left_operand LIST_CMP list_operand -> cmp_list
+
+// ============================================================================
+// §20.4 read
+// ============================================================================
+read: "read" from_clause match_bind* start_bind? follow_step* filter_clause? view_clause? valid_at_clause? recorded_at_clause? groupby_clause? having_clause? orderby_clause? limit_clause? offset_clause? return_clause? "end" "read"
+
+from_clause: "from" REF ("," REF)*
+match_bind: "match" kind_selector "as" NAME
+start_bind: "start" "with" REF ("," REF)* "as" NAME
+// kind-selector = "any" | symbol-token { "," symbol-token }  (§20.4)
+kind_selector: ANY -> kind_any | NAME ("," NAME)* -> kind_list
+follow_step: "follow" "relation" string DIRECTION ("as" NAME)? "to" NAME
+// DIRECTION / ORDER_DIR / the closed-enum value terminals are reserved closed
+// alternations (§20.4); they out-prioritize the generic NAME identifier in the
+// states where they are the only legal token (a bare value-word like
+// `outgoing` / `descending` is reserved, §5.4 cat 3, never a variable).
+DIRECTION.5: "outgoing" | "incoming" | "either"
+
+filter_clause: "filter" condition_seq "end" "filter"
+view_clause: "view" VIEW_NAME
+VIEW_NAME: "effective" | "canonical" | "proposed" | "waiting_room" | "submitted" | "pending" | "rejected" | "retracted" | "superseded" | "all"
+valid_at_clause: "valid_at" instant
+recorded_at_clause: "recorded_at" instant
+// instant = date-lit | ts-lit | instant-word | parameter   (§20.4)
+instant: DATE_CTOR -> instant_date | TS_CTOR -> instant_ts | instant_word -> instant_word_alt | PARAMETER -> instant_param
+
+groupby_clause: "group" "by" path ("," path)*
+having_clause: "having" condition_seq "end" "having"
+orderby_clause: "order" "by" order_key ("," order_key)*
+order_key: order_operand ORDER_DIR
+order_operand: function_call | path
+ORDER_DIR.5: "ascending" | "descending"
+limit_clause: "limit" count
+offset_clause: "offset" count
+count: INT_CTOR -> count_int | PARAMETER -> count_param
+
+// §20.4 return-clause.  §20.4's EBNF factors `end-stmt("return")` OUTSIDE the
+// `( return-shape | return-item+ )` alternation, which would force `end return`
+// after BOTH forms.  But §8.6 calls `return as <shape>` a single-line *clause*
+// ("a `return as <shape>` clause … takes no item list"), the §16.4 canonical
+// text lists only "the explicit `return as canon`" (no closer), and EVERY one
+// of the 9 worked `return as <shape>` occurrences (§8.6 L863, §19.5/.6/.8/.12/
+// .22/.21, §21) is closed by `end read`, NEVER `end return`.  So the shape form
+// is closer-less and only the item-list form is a labeled-end block.  We encode
+// what §8.6 + every example require (the §20.4 factoring is a SPEC-DEFECT — see
+// RESULTS.md): a return-shape clause with NO `end return`, and an item-list
+// block that DOES carry `end return`.
+return_clause: return_shape_clause | return_item_block
+return_shape_clause: "return" DISTINCT? return_shape
+return_item_block: "return" DISTINCT? return_item+ "end" "return"
+return_shape: "as" RETURN_SHAPE_NAME
+RETURN_SHAPE_NAME: "canon" | "json" | "yaml"
+return_item: operand "as" NAME
+
+// ============================================================================
+// §20.5 assert
+// ============================================================================
+assert: "assert" REF status_member core_member+ into_clause "end" "assert"
+
+// status-member = "status" ":" lifecycle-state   (§20.5)
+status_member: "status" ":" LIFECYCLE_STATE
+LIFECYCLE_STATE: "submitted" | "waiting_room" | "proposed" | "canonical" | "rejected" | "retracted" | "superseded"
+into_clause: "into" REF
+
+// core-member = field-member | block-member  (CLC core member, consumed from
+// CNL §20 by reference, §20.5): a `key: value` field line, or a labeled
+// `<block> … end <block>` block.  Inside a produce/with-new/assert body a field
+// VALUE may be a fully-qualified PATH (a bound source-row field, §13.3) or a
+// reference; interpolation slots inside produce strings ride inside STRING and
+// are a §17 static check (§13.5).
+core_member: field_member | block_member
+field_member: NAME ":" member_value
+member_value: literal | path | REF -> mv_ref | instant_word
+// A labeled block: `<blockname> <core-member>* end <blockname>` (CNL §20). The
+// block label is an ordinary lowercase name (content/temporal/provenance/
+// derivation/steps/step/lifecycle/transition/…); the `end <same-name>` echo is
+// the R7 static check.
+block_member: NAME core_member* "end" NAME
+
+// ============================================================================
+// §20.6 supersede
+// ============================================================================
+supersede: "supersede" REF ("," REF)* (with_existing | with_new) by_clause at_clause reason_clause? into_clause "end" "supersede"
+// with-existing = "with" reference ;  with-new = "with" "new" reference … end with
+// FIRST-disjoint at the 2nd token after "with" ("new" vs a @reference, §20.6).
+with_existing: "with" REF
+with_new: "with" "new" REF status_member core_member+ "end" "with"
+by_clause: "by" REF
+at_clause: "at" instant
+reason_clause: "reason" string
+
+// ============================================================================
+// §20.7 transition, reject, retract
+// ============================================================================
+transition: "transition" REF "to" LIFECYCLE_STATE by_clause at_clause reason_clause? into_clause "end" "transition"
+reject: "reject" REF by_clause at_clause reason_clause? into_clause "end" "reject"
+retract: "retract" REF by_clause at_clause reason_clause? into_clause "end" "retract"
+
+// ============================================================================
+// §20.8 derive
+// ============================================================================
+derive: "derive" source_block produce+ using_rule into_clause "end" "derive"
+source_block: "source" match_bind+ start_bind? follow_step* filter_clause? "end" "source"
+produce: "produce" PRODUCE_ID status_member core_member+ "end" "produce"
+// using-rule = "using" "rule" sym-lit   (§20.8; explicit sym(none) when absent)
+using_rule: "using" "rule" string
+
+// ============================================================================
+// §20.9 validate
+// ============================================================================
+validate: "validate" REF conformance_clause check+ "end" "validate"
+conformance_clause: "at" "conformance" CONFORMANCE_VAL
+CONFORMANCE_VAL: "core" | "governed" | "strict"
+check: builtin_check | rule_check
+// builtin-check | rule-check decided at the 2nd token after "check"
+// ("rule" vs a builtin-name, §20.9).
+builtin_check: "check" BUILTIN_NAME
+BUILTIN_NAME: "schema" | "references" | "contradictions" | "supersession" | "temporal" | "seals"
+rule_check: "check" "rule" SYM_CTOR "match" NAME "as" "self" ("where" condition_seq)? "assert_that" condition_seq "message" string "severity" SEVERITY_VAL "end" "check"
+SEVERITY_VAL: "error" | "warning"
+
+// ============================================================================
+// TERMINALS  (§20.0 CLC import + §5 CQL additions)
+// ============================================================================
+
+// ---------- §20.1 pragmas ----------
+// version-pragma = "%cql" ws version ;  version = digit+ "." digit+ (no leading
+// zeros, §4.2).  eval-pragma = "%at" ws "ts(" ts-lit ")" .
+VERSION_PRAGMA.10: /%cql[ \t]+(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)/
+AT_PRAGMA.10: /%at[ \t]+ts\([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z\)/
+
+// ---------- §20.7 / §3.0 references: @ns:id  and  @base::ns:id ----------
+// namespace = [a-z][a-z0-9_]* ; local-id = [A-Za-z0-9][A-Za-z0-9_.-]* (no "/").
+REF.9: /@[A-Za-z0-9][A-Za-z0-9_.\-]*::[a-z][a-z0-9_]*:[A-Za-z0-9][A-Za-z0-9_.\-]*/ | /@[a-z][a-z0-9_]*:[A-Za-z0-9][A-Za-z0-9_.\-]*/
+
+// ---------- §20.8 produce-id template ----------
+// produce-id = "@" [ local-id "::" ] symbol-token ":" id-template ;
+// id-template = id-seg+ ;  id-seg = local-id-char | "{" path "}" .
+// One contiguous lexeme: `@ns:` then a run of local-id chars and {path} slots.
+PRODUCE_ID.9: /@(?:[A-Za-z0-9][A-Za-z0-9_.\-]*::)?[a-z][a-z0-9_]*:(?:[A-Za-z0-9_.\-]|\{[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\})+/
+
+// ---------- §20.0 / §4.2.1 scalar constructors (CONTIGUOUS single lexemes) ----
+INT_CTOR.8:  /int\(-?(?:0|[1-9][0-9]*)\)/
+DEC_CTOR.8:  /dec\(-?(?:0|[1-9][0-9]*)\.[0-9]+\)/
+BOOL_CTOR.8: /bool\((?:true|false)\)/
+DATE_CTOR.8: /date\([0-9]{4}-[0-9]{2}-[0-9]{2}\)/
+TS_CTOR.8:   /ts\([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z\)/
+DUR_CTOR.8:  /dur\(P(?:(?:0|[1-9][0-9]*)W|(?:(?:(?:0|[1-9][0-9]*)Y)?(?:(?:0|[1-9][0-9]*)M)?(?:(?:0|[1-9][0-9]*)D)?(?:T(?:(?:0|[1-9][0-9]*)H)?(?:(?:0|[1-9][0-9]*)M)?(?:(?:0|[1-9][0-9]*)S)?)?))\)/
+SYM_CTOR.8:  /sym\([a-z][a-z0-9_]*\)/
+
+// ---------- §20.0 / §4.2.4 strings (closed escape alphabet; {} slots ride in) -
+STRING: /"(?:[^"\\\x00-\x1f]|\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4}))*"/
+
+// ---------- §7.2 named comparators (closed catalogs; reserved words) ----------
+BIN_CMP.7:   "equals" | "not_equals" | "greater_than" | "at_least" | "less_than" | "at_most" | "contains" | "not_contains" | "starts_with" | "ends_with" | "matches" | "references"
+UNARY_CMP.7: "exists" | "is_none" | "is_not_none"
+LIST_CMP.7:  "in" | "not_in"
+
+// ---------- §7.4 closed function catalog (reserved names; "(" follows) --------
+FN_NAME.7: "count_distinct" | "count" | "sum" | "avg" | "min" | "max" | "any_true" | "all_true" | "collect" | "year" | "month" | "day" | "date_of" | "age" | "duration_between" | "lower" | "upper" | "length" | "concat" | "substring" | "resolve" | "exists_path" | "degree" | "round" | "abs"
+
+// ---------- §7.3 boolean group heads + §5.6 barewords ----------
+// `all`/`any` are the group heads.  `now`/`today`/`none` are the barewords.
+// `ANY` is the SEPARATE kind-selector bareword `match any as v` (§20.4); it is
+// only valid in kind-selector position, where GROUP_HEAD is not, so the
+// contextual lexer never sees both for one "any" occurrence.
+GROUP_HEAD.7: "all" | "any"
+NOW.7:   "now"
+TODAY.7: "today"
+NONE.7:  "none"
+ANY.7:   "any"
+
+// ---------- §5.3 parameters: "$" + symbol-token ----------
+PARAMETER.6: /\$[a-z][a-z0-9_]*/
+
+// ---------- §5.4 the ONE symbol-token identifier class (default priority 0) ---
+// A variable, a field key, a map key, a block label, a kind-name, and a
+// post-dot path segment are ALL the CLC symbol-token shape `[a-z][a-z0-9_]*`
+// (§5.4, §6.2, §7.1).  They are a single terminal `NAME` at the DEFAULT
+// priority so that, by Lark's keyword-vs-identifier rule, every string keyword
+// terminal above OUT-PRIORITIZES NAME in the states where the keyword is
+// valid, while NAME wins in every identifier/segment position (incl. a reserved
+// word AFTER a `.`, where the contextual lexer offers only NAME, §5.4).  The
+// reserved-word exclusion on a *variable* (R21) is a §17 static check.
+NAME: /[a-z][a-z0-9_]*/
+
+DISTINCT: "distinct"
+
+// ---------- §5 ignored inter-token separators: whitespace + "#" comments ------
+COMMENT: /#[^\n]*/
+%ignore COMMENT
+%ignore /[ \t\r\n]+/
